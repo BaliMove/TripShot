@@ -590,13 +590,14 @@ function buildMasterPulidReactorWorkflow({
   capabilities,
 }) {
   const finalSeed = seed ?? Math.floor(Math.random() * 2_000_000_000);
-  const startAt = isIdPhoto ? 0.0 : 0.08;
-  const endAt = isIdPhoto ? 0.92 : 0.80;
-  const pulidWeight = isIdPhoto ? 0.96 : 0.92;
-  const blendFactor = isIdPhoto ? 0.64 : 0.56;
+  // Maximize 1:1 facial identity fidelity: engage PuLID early and keep it through 90% of sampling
+  const startAt = isIdPhoto || isStudioStyle ? 0.0 : 0.04;
+  const endAt = isIdPhoto || isStudioStyle ? 0.94 : 0.90;
+  const pulidWeight = 1.0;
+  // High blend factor (0.86~0.90) + low codeformer_weight (0.35) preserves exact eyes/nose/mouth instead of generic AI face
+  const blendFactor = isIdPhoto || isStudioStyle ? 0.90 : 0.86;
 
   const canUseTurbo = capabilities ? capabilities.hasTurboLora : true;
-  const canUseRealism = capabilities ? capabilities.hasRealismLora : false;
   const canUseReActor = useFaceSwap && (capabilities ? capabilities.hasReActor : true);
   const canUseColorTransfer = capabilities ? capabilities.hasColorTransfer : false;
   const canUseSharpen = capabilities ? capabilities.hasImageSharpen : true;
@@ -636,6 +637,7 @@ function buildMasterPulidReactorWorkflow({
     },
   };
 
+  // Skip flux_realism_lora here because it pulls facial structure toward generic stock faces and logs GGUF key mismatches
   let modelRef = ["1", 0];
   if (canUseTurbo) {
     workflow["8"] = {
@@ -647,17 +649,6 @@ function buildMasterPulidReactorWorkflow({
       },
     };
     modelRef = ["8", 0];
-  }
-  if (canUseRealism) {
-    workflow["85"] = {
-      class_type: "LoraLoaderModelOnly",
-      inputs: {
-        model: modelRef,
-        lora_name: "flux_realism_lora.safetensors",
-        strength_model: isStudioStyle ? 0.65 : 0.45,
-      },
-    };
-    modelRef = ["85", 0];
   }
 
   workflow["9"] = {
@@ -736,7 +727,7 @@ function buildMasterPulidReactorWorkflow({
         facedetection: "retinaface_resnet50",
         face_restore_model: "codeformer.pth",
         face_restore_visibility: 0.85,
-        codeformer_weight: 0.60,
+        codeformer_weight: 0.35,
         detect_gender_input: "no",
         detect_gender_source: "no",
         input_faces_index: "0",
@@ -753,7 +744,7 @@ function buildMasterPulidReactorWorkflow({
           image_ref: ["15", 0],
           method: "mkl_lab",
           source_stats: "per_frame",
-          strength: 0.65,
+          strength: 0.50,
         },
       };
       swapRef = ["175", 0];

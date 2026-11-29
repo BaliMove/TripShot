@@ -426,7 +426,6 @@ export function buildFluxPulidWorkflow(opts: FluxPulidWorkflowOptions): ComfyWor
   const isFast = opts.mode === "fast";
   const caps = opts.capabilities;
   const canUseTurbo = caps ? caps.hasTurboLora : true;
-  const canUseRealism = caps ? caps.hasRealismLora : false;
   const canUseReActor = opts.useFaceSwap && (caps ? caps.hasReActor : true);
   const canUseColorTransfer = caps ? caps.hasColorTransfer : false;
   const canUseSharpen = caps ? caps.hasImageSharpen : true;
@@ -481,18 +480,6 @@ export function buildFluxPulidWorkflow(opts: FluxPulidWorkflowOptions): ComfyWor
     modelRef = ["8", 0];
   }
 
-  if (canUseRealism) {
-    workflow["85"] = {
-      class_type: "LoraLoaderModelOnly",
-      inputs: {
-        model: modelRef,
-        lora_name: "flux_realism_lora.safetensors",
-        strength_model: opts.wideScenic ? 0.45 : 0.65,
-      },
-    };
-    modelRef = ["85", 0];
-  }
-
   workflow["9"] = {
     class_type: "ApplyPulidFlux",
     inputs: {
@@ -501,9 +488,9 @@ export function buildFluxPulidWorkflow(opts: FluxPulidWorkflowOptions): ComfyWor
       eva_clip: ["6", 0],
       face_analysis: ["5", 0],
       image: ["7", 0],
-      weight: opts.idWeight,
-      start_at: opts.wideScenic ? 0.08 : 0.0,
-      end_at: opts.wideScenic ? 0.80 : 0.92,
+      weight: Math.max(opts.idWeight, 1.0),
+      start_at: opts.wideScenic ? 0.04 : 0.0,
+      end_at: opts.wideScenic ? 0.90 : 0.94,
     },
   };
 
@@ -608,7 +595,7 @@ export function buildFluxPulidWorkflow(opts: FluxPulidWorkflowOptions): ComfyWor
         facedetection: "retinaface_resnet50",
         face_restore_model: "codeformer.pth",
         face_restore_visibility: 0.85,
-        codeformer_weight: 0.60,
+        codeformer_weight: 0.35,
         detect_gender_input: "no",
         detect_gender_source: "no",
         input_faces_index: "0",
@@ -626,7 +613,7 @@ export function buildFluxPulidWorkflow(opts: FluxPulidWorkflowOptions): ComfyWor
           image_ref: ["17", 0],
           method: "mkl_lab",
           source_stats: "per_frame",
-          strength: 0.65,
+          strength: 0.50,
         },
       };
       swapResultRef = ["185", 0];
@@ -637,7 +624,7 @@ export function buildFluxPulidWorkflow(opts: FluxPulidWorkflowOptions): ComfyWor
       inputs: {
         image1: ["17", 0],
         image2: swapResultRef,
-        blend_factor: opts.wideScenic ? 0.56 : 0.64,
+        blend_factor: opts.wideScenic ? 0.86 : 0.90,
         blend_mode: "normal",
       },
     };

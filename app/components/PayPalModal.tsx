@@ -53,7 +53,7 @@ export default function PayPalModal({
   const [mounted, setMounted] = useState(false);
   const [isVisible, setIsVisible] = useState(isOpen);
   const [activePlanId, setActivePlanId] = useState<PlanType>(selectedPlan || "pro");
-  const [clientId, setClientId] = useState<string>("BAAVC61J6p-md2v0ElszUbjgrht0I_PYG7g1VrTdOluuFE5T6IWv1wElF3fNSGUWfsh-5fSJ9LcNRzSjTk");
+  const [clientId, setClientId] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
@@ -106,10 +106,15 @@ export default function PayPalModal({
     const envClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID;
     if (envClientId && envClientId.trim() !== "") {
       setClientId(envClientId.trim());
-    } else {
-      setClientId("BAAVC61J6p-md2v0ElszUbjgrht0I_PYG7g1VrTdOluuFE5T6IWv1wElF3fNSGUWfsh-5fSJ9LcNRzSjTk");
     }
   }, []);
+
+  const getPaymentApiBase = () =>
+    typeof window !== "undefined" &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1"
+      ? "https://us-central1-tripshot-world.cloudfunctions.net/api"
+      : "";
 
   useEffect(() => {
     if (isOpen && isVisible) {
@@ -243,8 +248,15 @@ export default function PayPalModal({
             </div>
           )}
 
-          {/* PayPal Smart Payment Buttons */}
+          {/* PayPal Smart Payment Buttons (Server-Verified Order & Capture) */}
           <div className="mt-1 min-h-[130px] flex flex-col justify-center bg-slate-50/50 p-2 rounded-2xl border border-slate-200/70">
+            {!clientId ? (
+              <div className="p-3 text-center text-xs text-slate-500 font-medium">
+                {lang === "ko"
+                  ? "PayPal 클라이언트 키(NEXT_PUBLIC_PAYPAL_CLIENT_ID)가 설정되지 않았습니다."
+                  : "PayPal Client ID is not configured."}
+              </div>
+            ) : (
             <PayPalButtons
               style={{
                 layout: "vertical",
@@ -252,34 +264,51 @@ export default function PayPalModal({
                 shape: "rect",
                 label: "paypal",
               }}
-              createOrder={(data, actions) => {
+              createOrder={async () => {
                 setErrorMsg(null);
                 setLoading(true);
-                return actions.order.create({
-                  intent: "CAPTURE",
-                  application_context: {
-                    shipping_preference: "NO_SHIPPING",
-                    user_action: "PAY_NOW",
-                    brand_name: "TripShot.world",
-                  },
-                  purchase_units: [
-                    {
-                      description: `TripShot.world ${planName} (${plan.credits} credits)`,
-                      amount: {
-                        currency_code: "USD",
-                        value: plan.amount.toFixed(2),
-                      },
-                    },
-                  ],
+                const res = await fetch(`${getPaymentApiBase()}/api/payments/paypal/create-order`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ planId: plan.id }),
                 });
+                const data = await res.json();
+                if (!res.ok || !data?.orderId) {
+                  setLoading(false);
+                  throw new Error(
+                    data?.error ||
+                      (lang === "ko" ? "결제 주문 생성에 실패했습니다." : "Failed to create PayPal order.")
+                  );
+                }
+                return data.orderId as string;
               }}
-              onApprove={async (_data, actions) => {
+              onApprove={async (data) => {
                 try {
-                  if (actions.order) {
-                    await actions.order.capture();
-                    setLoading(false);
-                    onSuccess(plan.id, plan.credits);
+                  let userId = "";
+                  try {
+                    const saved = localStorage.getItem("tripshot_user");
+                    if (saved) userId = JSON.parse(saved)?.uid || JSON.parse(saved)?.email || "";
+                  } catch {
+                    // ignore
                   }
+                  const res = await fetch(`${getPaymentApiBase()}/api/payments/paypal/capture-order`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      orderId: data.orderID,
+                      planId: plan.id,
+                      userId,
+                    }),
+                  });
+                  const capData = await res.json();
+                  if (!res.ok || !capData?.success) {
+                    throw new Error(
+                      capData?.error ||
+                        (lang === "ko" ? "서버 결제 검증에 실패했습니다." : "Server payment verification failed.")
+                    );
+                  }
+                  setLoading(false);
+                  onSuccess(plan.id, Number(capData.addedCredits) || plan.credits);
                 } catch (err: unknown) {
                   setLoading(false);
                   const message =
@@ -303,6 +332,7 @@ export default function PayPalModal({
                 setLoading(false);
               }}
             />
+            )}
             {loading && (
               <p className="text-center text-xs text-sky-600 font-bold mt-1">
                 {lang === "ko" ? "결제 승인 처리 중입니다..." : "Processing payment..."}

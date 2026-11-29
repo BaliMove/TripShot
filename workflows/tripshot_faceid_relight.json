@@ -1,0 +1,158 @@
+{
+  "1": {
+    "class_type": "UnetLoaderGGUF",
+    "inputs": {
+      "unet_name": "flux1-dev-Q8_0.gguf"
+    }
+  },
+  "2": {
+    "class_type": "DualCLIPLoader",
+    "inputs": {
+      "clip_name1": "t5xxl_fp16.safetensors",
+      "clip_name2": "clip_l.safetensors",
+      "type": "flux"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "ae.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "PulidFluxModelLoader",
+    "inputs": {
+      "pulid_file": "pulid_flux_v0.9.1.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "PulidFluxEvaClipLoader",
+    "inputs": {}
+  },
+  "6": {
+    "class_type": "PulidFluxInsightFaceLoader",
+    "inputs": {
+      "provider": "CPU"
+    }
+  },
+  "7": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "input_selfie.jpg"
+    }
+  },
+  "8": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["1", 0],
+      "lora_name": "flux_turbo_alpha.safetensors",
+      "strength_model": 0.75
+    }
+  },
+  "9": {
+    "class_type": "ApplyPulidFlux",
+    "inputs": {
+      "model": ["8", 0],
+      "pulid_flux": ["4", 0],
+      "eva_clip": ["5", 0],
+      "face_analysis": ["6", 0],
+      "image": ["7", 0],
+      "weight": 0.95,
+      "start_at": 0.08,
+      "end_at": 0.78
+    }
+  },
+  "10": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "Wide-angle 24mm f/16 deep-focus landscape and travel photograph...",
+      "clip": ["2", 0]
+    }
+  },
+  "11": {
+    "class_type": "FluxGuidance",
+    "inputs": {
+      "conditioning": ["10", 0],
+      "guidance": 3.5
+    }
+  },
+  "12": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["10", 0]
+    }
+  },
+  "13": {
+    "class_type": "EmptySD3LatentImage",
+    "inputs": {
+      "width": 896,
+      "height": 1152,
+      "batch_size": 1
+    }
+  },
+  "14": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["9", 0],
+      "positive": ["11", 0],
+      "negative": ["12", 0],
+      "latent_image": ["13", 0],
+      "seed": 20261114,
+      "steps": 12,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "beta",
+      "denoise": 1.0
+    }
+  },
+  "15": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["14", 0],
+      "vae": ["3", 0]
+    }
+  },
+  "17": {
+    "class_type": "ReActorFaceSwap",
+    "inputs": {
+      "enabled": true,
+      "input_image": ["15", 0],
+      "source_image": ["7", 0],
+      "swap_model": "inswapper_128.onnx",
+      "facedetection": "retinaface_resnet50",
+      "face_restore_model": "codeformer.pth",
+      "face_restore_visibility": 0.9,
+      "codeformer_weight": 0.65,
+      "detect_gender_input": "no",
+      "detect_gender_source": "no",
+      "input_faces_index": "0",
+      "source_faces_index": "0",
+      "console_log_level": 1
+    }
+  },
+  "18": {
+    "class_type": "ImageBlend",
+    "inputs": {
+      "image1": ["15", 0],
+      "image2": ["17", 0],
+      "blend_factor": 0.76,
+      "blend_mode": "normal"
+    }
+  },
+  "19": {
+    "class_type": "ImageSharpen",
+    "inputs": {
+      "image": ["18", 0],
+      "sharpen_radius": 1,
+      "sigma": 0.65,
+      "alpha": 0.22
+    }
+  },
+  "20": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "TripShot_Master_Wide",
+      "images": ["19", 0]
+    }
+  }
+}

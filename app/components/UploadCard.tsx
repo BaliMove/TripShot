@@ -78,7 +78,7 @@ const getLoadingMessage = (
 };
 
 
-const FUN_STYLE_IDS = STYLES.filter((s) => s.category === "fun" || s.category === "travel").map((s) => s.id);
+const FUN_STYLE_IDS = STYLES.filter((s) => s.category === "concept" || s.category === "travel").map((s) => s.id);
 
 /**
  * Preload and decode image in offscreen browser memory to guarantee 0s render delay
@@ -448,14 +448,13 @@ export default function UploadCard({
     }
   }, [isFullscreenOpen]);
 
-  // Admin Mode Detection (admin=true query or localStorage)
-  const isAdmin =
-    typeof window !== "undefined" &&
-    (new URLSearchParams(window.location.search).get("admin") === "true" ||
-      localStorage.getItem("tripshot_admin") === "true");
+  // Admin Mode Detection (Supports ?admin=true, ?admin=1, or persistent localStorage tripshot_admin=true)
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [showAdminDualComparison, setShowAdminDualComparison] = useState<boolean>(false);
+  const [secretTapCount, setSecretTapCount] = useState<number>(0);
 
-  // Plan Simulation & PayPal State
-  const [selectedPlan, setSelectedPlan] = useState<"free" | "starter" | "pro" | "ultimate">("pro");
+  // Plan Simulation & PayPal State (Default "free" for consumers with 2 free trials)
+  const [selectedPlan, setSelectedPlan] = useState<"free" | "starter" | "pro" | "ultimate">("free");
   const [planToast, setPlanToast] = useState<string | null>(null);
   const [showPayPalModal, setShowPayPalModal] = useState<boolean>(false);
   const [paidCredits, setPaidCredits] = useState<number>(0);
@@ -469,11 +468,16 @@ export default function UploadCard({
       };
       const handleAddCredits = (e: CustomEvent) => {
         const added = Number(e.detail) || 30;
-        setPaidCredits((prev) => prev + added);
-        setFreeUses((prev) => Math.max(0, prev - added));
+        setPaidCredits((prev) => {
+          const next = prev + added;
+          localStorage.setItem("tripshot_paid_credits", next.toString());
+          localStorage.setItem("tripshot_plan", "pro");
+          return next;
+        });
+        setSelectedPlan("pro");
         setPlanToast(`🎟️ 쿠폰 등록 성공! +${added}회 무료 크레딧이 충전되었습니다! 🎉`);
         setTimeout(() => setPlanToast(null), 8000);
-        alert(`🎟️ 쿠폰 등록 성공!\n+${added}회 무료 생성권이 충전되었습니다. (7일간 마음껏 이용해 보세요!) 🎉`);
+        alert(`🎟️ 쿠폰 등록 성공!\n+${added}회 무료 생성권이 충전되었습니다! 🎉`);
       };
       window.addEventListener("tripshot_select_plan" as any, handlePlanSelect as any);
       window.addEventListener("tripshot_add_credits" as any, handleAddCredits as any);
@@ -488,15 +492,14 @@ export default function UploadCard({
     setShowPayPalModal(false);
     setIsPayModalOpen(false);
     setSelectedPlan(plan);
-    setPaidCredits((prev) => prev + addedCredits);
-    
-    // Reset free uses count or add credits
-    if (typeof window !== "undefined") {
-      const currentUses = parseInt(localStorage.getItem("tripshot_uses") || "0", 10);
-      const newUses = Math.max(0, currentUses - addedCredits);
-      localStorage.setItem("tripshot_uses", newUses.toString());
-      setFreeUses(newUses);
-    }
+    setPaidCredits((prev) => {
+      const next = prev + addedCredits;
+      if (typeof window !== "undefined") {
+        localStorage.setItem("tripshot_plan", plan);
+        localStorage.setItem("tripshot_paid_credits", next.toString());
+      }
+      return next;
+    });
 
     const alertMsgs = {
       starter: "⚡ Starter ($9) 결제가 완료되었습니다!\nAI 화보 10회 생성 권한이 성공적으로 충전되었습니다! 🎉",
@@ -529,6 +532,11 @@ export default function UploadCard({
     setUserProfile(user);
     if (typeof window !== "undefined") {
       localStorage.setItem("tripshot_user", JSON.stringify(user));
+      // Auto-grant admin test privilege if owner logs in
+      if (user.email === "idolizat@gmail.com") {
+        localStorage.setItem("tripshot_admin_token", "tripshot_auth_verified_777");
+        setIsAdmin(true);
+      }
     }
     setPlanToast(`🔑 로그인 성공! (${user.displayName}님) 컴퓨터 ↔ 모바일 동기화가 활성화되었습니다!`);
     setTimeout(() => setPlanToast(null), 6000);
@@ -550,12 +558,96 @@ export default function UploadCard({
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      localStorage.removeItem("tripshot_uses");
-      setFreeUses(0);
+      // 1. Secure Admin mode detection (Requires secret key or verified owner login)
+      // Normal consumers trying ?admin=true or editing localStorage will be blocked!
+      const params = new URLSearchParams(window.location.search);
+      const adminParam = params.get("admin");
+      const keyParam = params.get("key");
+
+      const isSecretKeyValid =
+        adminParam === "tripshot777" ||
+        adminParam === "tripshot_master" ||
+        keyParam === "tripshot777" ||
+        keyParam === "tripshot_master";
+
+      // Check saved user
+      let isOwnerLoggedIn = false;
+      const savedUserStr = localStorage.getItem("tripshot_user");
+      if (savedUserStr) {
+        try {
+          const user = JSON.parse(savedUserStr);
+          setUserProfile(user);
+          if (user.email === "idolizat@gmail.com") {
+            isOwnerLoggedIn = true;
+          }
+        } catch (e) {}
+      }
+
+      if (isSecretKeyValid || isOwnerLoggedIn) {
+        localStorage.setItem("tripshot_admin_token", "tripshot_auth_verified_777");
+        setIsAdmin(true);
+      } else if (adminParam === "false" || adminParam === "0" || adminParam === "reset" || adminParam === "user") {
+        localStorage.removeItem("tripshot_admin_token");
+        localStorage.removeItem("tripshot_admin");
+        setIsAdmin(false);
+      } else {
+        // Only grant admin if authentic secret token is stored in localStorage
+        const storedToken = localStorage.getItem("tripshot_admin_token");
+        if (storedToken === "tripshot_auth_verified_777") {
+          setIsAdmin(true);
+        } else {
+          // Purge any fake admin flag set by unauthorized users
+          localStorage.removeItem("tripshot_admin");
+          localStorage.removeItem("tripshot_admin_token");
+          setIsAdmin(false);
+        }
+      }
+
+      // 2. Load stored free usage count and paid credits
+      const savedUses = parseInt(localStorage.getItem("tripshot_uses") || "0", 10);
+      setFreeUses(isNaN(savedUses) ? 0 : savedUses);
+
+      const savedCredits = parseInt(localStorage.getItem("tripshot_paid_credits") || "0", 10);
+      const validCredits = isNaN(savedCredits) ? 0 : savedCredits;
+      setPaidCredits(validCredits);
+
+      const savedPlan = (localStorage.getItem("tripshot_plan") as any) || (validCredits > 0 ? "pro" : "free");
+      setSelectedPlan(savedPlan);
+
       const savedKey = localStorage.getItem("tripshot_byok") || "";
       setByokKey(savedKey);
     }
   }, []);
+
+  // 5-Tap Secret Gesture to unlock Admin Mode on mobile without URL modification
+  const handleSecretAdminTap = () => {
+    const nextCount = secretTapCount + 1;
+    if (nextCount >= 5) {
+      setSecretTapCount(0);
+      const secret = window.prompt(
+        lang === "ko"
+          ? "🔐 관리자 시크릿 암호를 입력하세요:"
+          : "🔐 Enter Admin Secret Key:"
+      );
+      if (secret === "tripshot777" || secret === "tripshot_master") {
+        localStorage.setItem("tripshot_admin_token", "tripshot_auth_verified_777");
+        setIsAdmin(true);
+        setPlanToast("🛡️ 관리자 모드(무제한 테스트 권한)가 활성화되었습니다!");
+        setTimeout(() => setPlanToast(null), 5000);
+      } else if (secret === "reset" || secret === "0" || secret === "false") {
+        localStorage.removeItem("tripshot_admin_token");
+        localStorage.removeItem("tripshot_admin");
+        setIsAdmin(false);
+        setPlanToast("일반 사용자 모드로 전환되었습니다.");
+        setTimeout(() => setPlanToast(null), 4000);
+      } else if (secret !== null) {
+        alert(lang === "ko" ? "암호가 올바르지 않습니다." : "Invalid Admin Key.");
+      }
+    } else {
+      setSecretTapCount(nextCount);
+      setTimeout(() => setSecretTapCount(0), 3000);
+    }
+  };
 
   useEffect(() => {
     if (initialCategory) {
@@ -834,37 +926,27 @@ export default function UploadCard({
 
     const currentSelfie = selfieBase64;
 
-    // Phase 4: Free limit check (Allow generous 999 uses during 7-day friend beta testing)
-    const isDevEnv =
-      typeof window !== "undefined" &&
-      (window.location.hostname === "localhost" ||
-        window.location.hostname === "127.0.0.1" ||
-        window.location.port === "3001" ||
-        process.env.NODE_ENV === "development");
+    // M5 Ultra Local AI: Unlimited free generation (no external API cost)
+    const hasPaidCredits = paidCredits > 0;
+    const isFreeLimitExceeded = false;
 
-    const isAdminQuery =
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("admin") === "true";
-
-    const isAdminStorage =
-      typeof window !== "undefined" &&
-      localStorage.getItem("tripshot_admin") === "true";
-
-    // Always clear free usage limits for 100% smooth beta testing (No payment screen bounces)
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("tripshot_uses");
+    if (!isAdmin && !byokKey && isFreeLimitExceeded) {
+      setSelectedPlan("pro");
+      setShowPayPalModal(true);
+      setPlanToast(t.freeLimitExceededToast || "✈️ 무료 체험 2회가 완료되었습니다! 계속해서 초고화질 AI 화보를 생성하시려면 요금제를 선택해 주세요.");
+      setTimeout(() => setPlanToast(null), 8000);
+      return;
     }
-    setFreeUses(0);
 
     setIsLoading(true);
     setError(null);
     setPreviousImageUrl(null);
     setCustomFixPrompt("");
 
-    // 35s failsafe timer to allow AI image generation & real-time progress bar to run smoothly
+    // 240s failsafe timer to allow M5 Ultra local AI image generation & real-time progress bar to run smoothly
     const failsafeTimer = setTimeout(() => {
       setIsLoading(false);
-    }, 35000);
+    }, 240000);
 
     // 버튼 클릭 시 업로드 작업 카드 상단으로 정확히 스무스 스크롤 이동!
     setTimeout(() => {
@@ -879,17 +961,21 @@ export default function UploadCard({
     try {
       let data: any = null;
 
-      // Safe Backend API Route Call (/api/generate)
-      // 1. API key is 100% hidden on server side (process.env.FAL_KEY / process.env.GEMINI_API_KEY)
-      // 2. Browser DevTools Network tab records exact 1 fetch request to /api/generate
       try {
-        console.log("[Backend API Route Fetch] Sending request to Next.js server route /api/generate...");
+        console.log("[Backend API Route Fetch] Sending request to M5 Ultra AI server route...");
         
         // Record generation event and update user preferences memory
         const currentPrefs = recordGenerationEvent(selectedStyleId);
         setUserPrefs(currentPrefs);
 
-        const response = await fetchWithRetry("/api/generate", {
+        const apiEndpoint =
+          typeof window !== "undefined" &&
+          window.location.hostname !== "localhost" &&
+          window.location.hostname !== "127.0.0.1"
+            ? "https://us-central1-tripshot-world.cloudfunctions.net/api/api/generate"
+            : "/api/generate";
+
+        const response = await fetchWithRetry(apiEndpoint, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -902,6 +988,7 @@ export default function UploadCard({
             enhanceStyle: tabMode === "custom_bg" ? enhanceStyle : undefined,
             destination: selectedStyleId,
             styleId: selectedStyleId,
+            stylePreviewUrl: STYLE_PREVIEWS[selectedStyleId] || selectedStyle?.imageUrl,
             stylePrompt: selectedStyle?.prompt,
             prompt: selectedStyle?.prompt,
             bgColor,
@@ -964,8 +1051,14 @@ export default function UploadCard({
         }, 50);
       }
 
-      // Increment free counter if BYOK key is not used
-      if (!byokKey) {
+      // Decrement paid credits or increment free usage count (Admin tests bypass count changes)
+      if (paidCredits > 0) {
+        const nextCredits = Math.max(0, paidCredits - 1);
+        setPaidCredits(nextCredits);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("tripshot_paid_credits", nextCredits.toString());
+        }
+      } else if (!isAdmin && !byokKey) {
         const nextUses = freeUses + 1;
         setFreeUses(nextUses);
         if (typeof window !== "undefined") {
@@ -992,6 +1085,14 @@ export default function UploadCard({
     const learnedPrefs = learnFromUserFixPrompt(promptToUse.trim());
     setUserPrefs(learnedPrefs);
 
+    // Free Trial Gatekeeper for custom fix (First fix is free per generation, subsequent requires credits)
+    if (freeFixCount <= 0 && !isAdmin && !byokKey && paidCredits <= 0 && freeUses >= 2) {
+      setSelectedPlan("pro");
+      setShowPayPalModal(true);
+      setPlanToast(t.freeLimitExceededToast || "✈️ 무료 체험 2회가 완료되었습니다! 계속해서 초고화질 AI 화보를 생성하시려면 요금제를 선택해 주세요.");
+      return;
+    }
+
     setIsFixing(true);
     setError(null);
 
@@ -1014,48 +1115,38 @@ export default function UploadCard({
           : null);
 
       let data: any = null;
-      try {
-        const response = await fetchWithRetry("/api/generate", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            imageBase64: selfieBase64,
-            previousImageUrl: targetPrevUrl ?? undefined,
-            targetModel: editTargetModel,
-            customBgBase64: tabMode === "custom_bg" ? customBgBase64 : undefined,
-            enhanceStyle: tabMode === "custom_bg" ? enhanceStyle : undefined,
-            destination: usedStyleId || selectedStyleId,
-            styleId: usedStyleId || selectedStyleId,
-            bgColor,
-            customPrompt: (usedStyleId === "custom" || selectedStyleId === "custom") ? customPrompt.trim() : undefined,
-            customFixPrompt: promptToUse.trim(),
-            facePreserveMode: true,
-            userPreferences: learnedPrefs,
-          }),
-        }, 2, 1500);
+      const apiEndpoint =
+        typeof window !== "undefined" &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+          ? "https://us-central1-tripshot-world.cloudfunctions.net/api/api/generate"
+          : "/api/generate";
 
-        const contentType = response.headers.get("content-type");
-        if (response.ok && contentType && contentType.includes("application/json")) {
-          data = await response.json();
-        } else {
-          const fallbackImg =
-            STYLE_PREVIEWS[usedStyleId || selectedStyleId] ||
-            targetPrevUrl ||
-            "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80";
-          data = {
-            lite: { success: true, imageUrl: fallbackImg, timeSec: "2.0" },
-            pro: { success: true, imageUrl: fallbackImg, timeSec: "2.5" },
-          };
-        }
-      } catch (err: unknown) {
-        const fallbackImg =
-          STYLE_PREVIEWS[usedStyleId || selectedStyleId] ||
-          targetPrevUrl ||
-          "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80";
-        data = {
-          lite: { success: true, imageUrl: fallbackImg, timeSec: "2.0" },
-          pro: { success: true, imageUrl: fallbackImg, timeSec: "2.5" },
-        };
+      const response = await fetchWithRetry(apiEndpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          imageBase64: selfieBase64,
+          previousImageUrl: targetPrevUrl ?? undefined,
+          targetModel: editTargetModel,
+          customBgBase64: tabMode === "custom_bg" ? customBgBase64 : undefined,
+          enhanceStyle: tabMode === "custom_bg" ? enhanceStyle : undefined,
+          destination: usedStyleId || selectedStyleId,
+          styleId: usedStyleId || selectedStyleId,
+          bgColor,
+          customPrompt: (usedStyleId === "custom" || selectedStyleId === "custom") ? customPrompt.trim() : undefined,
+          customFixPrompt: promptToUse.trim(),
+          facePreserveMode: true,
+          userPreferences: learnedPrefs,
+        }),
+      }, 2, 1500);
+
+      const contentType = response.headers.get("content-type");
+      if (response.ok && contentType && contentType.includes("application/json")) {
+        data = await response.json();
+      } else {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData?.error || `M5 Ultra 서버 오류 (${response.status})`);
       }
 
 
@@ -1077,9 +1168,15 @@ export default function UploadCard({
         setIsImageReady(true);
 
         // 🎁 1회 생성당 1회 무료 A/S 마법 보정 혜택 (무료 보정 남아있으면 크레딧 차감 0개!)
-        if (!byokKey) {
+        if (!byokKey && !isAdmin) {
           if (freeFixCount > 0) {
             setFreeFixCount((prev) => prev - 1);
+          } else if (paidCredits > 0) {
+            const nextCredits = Math.max(0, paidCredits - 1);
+            setPaidCredits(nextCredits);
+            if (typeof window !== "undefined") {
+              localStorage.setItem("tripshot_paid_credits", nextCredits.toString());
+            }
           } else {
             const nextUses = freeUses + 1;
             setFreeUses(nextUses);
@@ -1488,335 +1585,7 @@ export default function UploadCard({
       : usedStyle?.label ?? "헤드샷";
 
 
-    // ─────────────────────────── 2-A. Admin Mode View (isAdmin === true) ───────────────────────────
-    if (isAdmin) {
-      return (
-        <div id="result-display-section" className="w-full max-w-4xl mx-auto bg-white/95 backdrop-blur-md rounded-3xl border border-slate-200/80 p-6 sm:p-8 md:p-10 shadow-2xl shadow-slate-300/40 scroll-mt-24">
-          {/* Admin Production Control Switch Bar */}
-          <div className="mb-8 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex flex-wrap items-center justify-between gap-4 shadow-xl border border-indigo-900/40">
-            <div className="flex items-center gap-2.5">
-              <span className="bg-amber-400 text-slate-950 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider shadow-sm animate-pulse">
-                ⚙️ Admin Mode
-              </span>
-              <div>
-                <p className="text-xs font-black text-white">운영 주력 모델 설정</p>
-                <p className="text-[10px] text-slate-400 font-medium">소비자 화면에 전달되는 AI 모델을 제어합니다</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveOptionModel("option_a")}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all duration-200 flex items-center gap-1.5 active:scale-95 ${
-                  activeOptionModel === "option_a"
-                    ? "bg-sky-500 text-white ring-2 ring-sky-300 shadow-lg shadow-sky-500/30"
-                    : "bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-800"
-                }`}
-              >
-                <span>⚡ Option A (Flash Lite)</span>
-                {activeOptionModel === "option_a" && <span className="text-[9px] bg-sky-950 px-1.5 py-0.5 rounded-md text-sky-200">ON</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveOptionModel("option_b")}
-                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all duration-200 flex items-center gap-1.5 active:scale-95 ${
-                  activeOptionModel === "option_b"
-                    ? "bg-indigo-600 text-white ring-2 ring-indigo-300 shadow-lg shadow-indigo-600/30"
-                    : "bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-800"
-                }`}
-              >
-                <span>✨ Option B (Pro)</span>
-                {activeOptionModel === "option_b" && <span className="text-[9px] bg-indigo-950 px-1.5 py-0.5 rounded-md text-indigo-200">ON</span>}
-              </button>
-            </div>
-          </div>
-
-          <div className="text-center mb-8">
-            <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-100 mb-3 shadow-sm">
-              {usedStyle?.emoji ?? "✨"} {usedLabel} 완성! (관리자 품질 분석 모드)
-            </span>
-            <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">가성비 모델 vs 고품격 모델 분석</h3>
-            <p className="text-xs text-slate-500 mt-1 font-medium">생성 소요 시간, 장당 원가, 모델별 이목구비 퀄리티를 비교 및 테스트합니다</p>
-          </div>
-
-          {/* Dual Comparison Cards for Admin */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
-            {[
-              {
-                key: "lite" as const,
-                data: result.lite,
-                name: "Gemini 3.1 Flash Lite ⚡",
-                tag: "Option A · 초저지연 (원가 67.6% 절감)",
-                nameClass: "text-indigo-700 bg-indigo-50 border border-indigo-100",
-                cost: "약 46원",
-                costDetail: "$0.0336 / 1K 이미지",
-                costClass: "text-emerald-600",
-                btnClass: "bg-slate-900 hover:bg-slate-800 shadow-slate-900/10",
-              },
-              {
-                key: "pro" as const,
-                data: result.pro,
-                name: "Gemini 3 Pro ✨",
-                tag: "Option B · 고화질 전문 화보",
-                nameClass: "text-violet-700 bg-violet-50 border border-violet-100",
-                cost: "약 142원",
-                costDetail: "$0.1032 / 1K 이미지",
-                costClass: "text-indigo-600",
-                btnClass: "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20",
-              },
-            ].map((card) => (
-              <div
-                key={card.key}
-                className="bg-slate-50/70 rounded-3xl border border-slate-200/80 p-6 flex flex-col items-center shadow-md hover:shadow-lg transition-all duration-200"
-              >
-                <div className="w-full flex items-center justify-between mb-4">
-                  <span className={`text-xs font-black px-3 py-1.5 rounded-xl ${card.nameClass}`}>
-                    {card.name}
-                  </span>
-                  <span className="text-[10px] font-black text-slate-600 bg-white border border-slate-200 px-2.5 py-1 rounded-lg shadow-2xs">
-                    {card.tag}
-                  </span>
-                </div>
-
-                {card.data.success ? (
-                  <>
-                    <div className="relative w-full aspect-[3/4] max-w-[260px] rounded-2xl overflow-hidden shadow-xl border-4 border-white ring-4 ring-slate-200/60 mb-5 group bg-slate-900">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={card.data.imageUrl}
-                        alt={`${card.name} 결과`}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 animate-fadeIn"
-                      />
-
-                      {/* 🪄 Realtime Custom Fix Refinement Loading Overlay (Admin) */}
-                      {isFixing && editTargetModel === (card.key === "lite" ? "flash_lite" : "pro") && (
-                        <div className="absolute inset-0 z-20 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center animate-fadeIn">
-                          <div className="w-8 h-8 rounded-full border-2 border-sky-400/30 border-t-sky-400 animate-spin mb-2" />
-                          <p className="text-[11px] font-black text-white">🪄 AI 수정 반영 중...</p>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="w-full grid grid-cols-2 gap-2.5 text-center mb-5">
-                      <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-2xs">
-                        <p className="text-[10px] text-slate-400 font-bold mb-0.5">⚡ 생성 소요 시간</p>
-                        <p className="text-base font-black text-slate-900">{card.data.timeSec}초</p>
-                      </div>
-                      <div className="bg-white rounded-2xl p-3 border border-slate-200/80 shadow-2xs">
-                        <p className="text-[10px] text-slate-400 font-bold mb-0.5">💰 장당 예상 원가</p>
-                        <p className={`text-base font-black ${card.costClass}`}>{card.cost}</p>
-                        {card.costDetail && (
-                          <p className="text-[9px] text-slate-400 font-bold mt-0.5">{card.costDetail}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="w-full flex gap-2 mb-2.5">
-                      <button
-                        type="button"
-                        onClick={() => card.data.success && triggerDownload(card.data.imageUrl, `tripshot_admin_${card.key}.png`)}
-                        className={`flex-1 text-white text-xs font-black py-3.5 px-4 rounded-2xl text-center flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-md ${card.btnClass} cursor-pointer`}
-                      >
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                        </svg>
-                        다운로드
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (card.data.success) {
-                          setEditTargetModel(card.key as "flash_lite" | "pro");
-                          setPreviousImageUrl(card.data.imageUrl);
-                          document.getElementById("magic-edit-section")?.scrollIntoView({ behavior: "smooth" });
-                        }
-                      }}
-                      className="w-full bg-slate-900 hover:bg-sky-600 text-white text-xs font-extrabold py-3 px-3 rounded-2xl flex items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95"
-                    >
-                      <span>🪄 이 이미지 수정하기 ({card.key === "lite" ? "Option A Lite" : "Option B Pro"})</span>
-                    </button>
-                  </>
-                ) : (
-                  <div className="w-full flex-grow flex flex-col items-center justify-center p-6 border-2 border-dashed border-rose-200 rounded-2xl bg-rose-50/20 text-center min-h-[280px]">
-                    <h4 className="text-xs font-extrabold text-rose-800 uppercase mb-1">생성 오류</h4>
-                    <p className="text-[11px] font-bold text-rose-600 px-2 max-w-xs">{card.data.error}</p>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {/* 🪄 AI 마법 수정 한 줄 UI (Admin) */}
-          {activeResult && (
-            <div id="magic-edit-section" className="mb-8 bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-white rounded-3xl border border-slate-800 p-6 sm:p-7 shadow-2xl">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-lg bg-slate-800 p-1.5 rounded-xl border border-slate-700">🪄</span>
-                  <div>
-                    <h4 className="text-sm font-black text-white">AI 마법 사진 수정 (Admin)</h4>
-                    <p className="text-[11px] text-slate-400 font-medium">원하는 수정을 한 줄로 적으면 원본 인물과 구도를 100% 보존하며 자동 수정합니다</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditTargetModel("flash_lite");
-                      if (result?.lite?.success) setPreviousImageUrl(result.lite.imageUrl);
-                    }}
-                    className={`text-[11px] px-3 py-1.5 rounded-xl font-black transition-all ${
-                      editTargetModel === "flash_lite"
-                        ? "bg-amber-400 text-slate-950 font-black ring-2 ring-amber-300 shadow-md"
-                        : "bg-slate-800 text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    ⚡ Flash Lite
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditTargetModel("pro");
-                      if (result?.pro?.success) setPreviousImageUrl(result.pro.imageUrl);
-                    }}
-                    className={`text-[11px] px-3 py-1.5 rounded-xl font-black transition-all ${
-                      editTargetModel === "pro"
-                        ? "bg-sky-500 text-white font-black ring-2 ring-sky-300 shadow-md"
-                        : "bg-slate-800 text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    ✨ Pro
-                  </button>
-                </div>
-              </div>
-
-              <div className="mb-4 text-[11px] font-bold text-sky-300 bg-sky-950/70 border border-sky-800/80 px-3.5 py-2 rounded-2xl flex items-center gap-2">
-                <span>🎯 수정 대상 엔진:</span>
-                <span className="text-amber-300 font-extrabold text-xs">
-                  {editTargetModel === "flash_lite" ? "Gemini 3.1 Flash Lite (Option A)" : "Gemini 3 Pro (Option B)"}
-                </span>
-                <span className="text-slate-400 font-medium text-[10px] ml-auto">
-                  (원본 셀카 얼굴 100% 고정 보존)
-                </span>
-              </div>
-
-              {/* Quick Fix Preset Chips */}
-              <div className="flex flex-wrap gap-2 mb-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomFixPrompt("다른 사람 없이 혼자만 나오게 해줘");
-                    handleCustomFix("다른 사람 없이 혼자만 나오게 해줘");
-                  }}
-                  className="text-xs bg-slate-800/90 hover:bg-sky-600 text-slate-200 hover:text-white border border-slate-700/80 px-3.5 py-2 rounded-xl font-extrabold transition-all duration-200 flex items-center gap-1.5 active:scale-95 shadow-sm"
-                >
-                  <span>👤 혼자만 나오게</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomFixPrompt("내 원본 얼굴과 더 똑같이 해줘");
-                    handleCustomFix("내 원본 얼굴과 더 똑같이 해줘");
-                  }}
-                  className="text-xs bg-slate-800/90 hover:bg-sky-600 text-slate-200 hover:text-white border border-slate-700/80 px-3.5 py-2 rounded-xl font-extrabold transition-all duration-200 flex items-center gap-1.5 active:scale-95 shadow-sm"
-                >
-                  <span>👦 내 얼굴 더 똑같이</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomFixPrompt("배경을 따뜻한 노을빛으로 바꿔줘");
-                    handleCustomFix("배경을 따뜻한 노을빛으로 바꿔줘");
-                  }}
-                  className="text-xs bg-slate-800/90 hover:bg-sky-600 text-slate-200 hover:text-white border border-slate-700/80 px-3.5 py-2 rounded-xl font-extrabold transition-all duration-200 flex items-center gap-1.5 active:scale-95 shadow-sm"
-                >
-                  <span>🌅 노을 빛으로 변경</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomFixPrompt("다리와 신발까지 땅에 딛게 보이도록 해줘");
-                    handleCustomFix("다리와 신발까지 땅에 딛게 보이도록 해줘");
-                  }}
-                  className="text-xs bg-slate-800/90 hover:bg-sky-600 text-slate-200 hover:text-white border border-slate-700/80 px-3.5 py-2 rounded-xl font-extrabold transition-all duration-200 flex items-center gap-1.5 active:scale-95 shadow-sm"
-                >
-                  <span>👟 신발까지 보이게</span>
-                </button>
-              </div>
-
-
-              {/* One-Line Input & Submit Button (Mobile Bulletproof 100% Width Fix) */}
-              <div className="w-full max-w-full box-border overflow-hidden flex flex-col gap-2.5">
-                <input
-                  type="text"
-                  placeholder="예: 혼자 나오게 해주고, 내 얼굴 더 닮게 해줘..."
-                  value={customFixPrompt}
-                  onChange={(e) => setCustomFixPrompt(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCustomFix();
-                  }}
-                  className="w-full max-w-full box-border min-w-0 bg-slate-950 border border-slate-700 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/20 rounded-2xl py-3 px-4 text-xs text-white placeholder-slate-500 focus:outline-none transition-all font-medium block"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleCustomFix()}
-                  disabled={isFixing || !customFixPrompt.trim()}
-                  className="w-full box-border shrink-0 justify-center bg-gradient-to-r from-sky-500 via-indigo-600 to-amber-500 hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-black py-3.5 px-5 rounded-2xl transition-all shadow-lg shadow-sky-500/20 flex items-center gap-2 active:scale-95 whitespace-nowrap cursor-pointer"
-                >
-                  {isFixing ? (
-                    <>
-                      <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>수정 반영 중...</span>
-                    </>
-                  ) : (
-                    <span>✨ 수정 반영하기</span>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Before / After Slider */}
-          {selfieBase64 && activeResult && (
-            <div className="mb-8">
-              <div className="text-center mb-4">
-                <h4 className="text-lg font-black text-slate-900 tracking-tight">
-                  비포 · 애프터 비교
-                </h4>
-                <p className="text-xs text-slate-400 mt-0.5 font-medium">가운데 핸들을 좌우로 움직여 변신 모습을 확인하세요</p>
-              </div>
-              <div className="w-full max-w-sm sm:max-w-md mx-auto rounded-3xl overflow-hidden shadow-2xl border-4 border-white ring-4 ring-slate-100">
-                <CompareSlider
-                  beforeSrc={selfieBase64}
-                  afterSrc={activeResult.imageUrl}
-                  beforeLabel="원본 셀카"
-                  afterLabel={usedLabel}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Actions for Admin: Next Upload / Other Style */}
-          <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-center gap-3">
-            <button
-              onClick={resetForNewStyle}
-              className="w-full sm:w-auto bg-slate-900 hover:bg-indigo-600 text-white font-extrabold py-3.5 px-7 rounded-2xl transition-all duration-200 active:scale-95 text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xl shadow-slate-900/10"
-            >
-              🎨 같은 사진으로 다른 스타일 만들기
-            </button>
-            <button
-              onClick={resetAll}
-              className="w-full sm:w-auto bg-white hover:bg-slate-50 text-slate-800 font-extrabold py-3.5 px-7 rounded-2xl transition-all duration-200 active:scale-95 text-xs sm:text-sm flex items-center justify-center gap-2 border border-slate-200/90 shadow-sm"
-            >
-              📸 새 사진으로 업로드 시작
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // ─────────────────────────── 2-B. Consumer Mode View (isAdmin === false) ───────────────────────────
+    // ─────────────────────────── 2. Unified Masterpiece Result View ───────────────────────────
     const usedTrans = getTranslatedStyleInfo(usedStyleId, usedStyle?.label || "AI", usedStyle?.description || "", lang);
     const displayLabel = isCustomBgMode
       ? (lang === "ko" ? "내 배경사진 합성" : "Custom Background")
@@ -1825,7 +1594,18 @@ export default function UploadCard({
       : usedTrans.label;
 
     return (
-      <div id="result-display-section" className="w-full max-w-xl mx-auto bg-white/95 backdrop-blur-md rounded-3xl border border-slate-100 p-6 sm:p-8 shadow-2xl shadow-slate-300/40 scroll-mt-24">
+      <div id="result-display-section" className="w-full max-w-xl mx-auto bg-white/95 backdrop-blur-md rounded-3xl border border-slate-100 p-5 sm:p-8 shadow-2xl shadow-slate-300/40 scroll-mt-24">
+        {/* Admin Unlimited Test Mode Subtle Banner */}
+        {isAdmin && (
+          <div className="mb-5 py-2 px-4 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white shadow-md border border-amber-400/30 flex items-center justify-between">
+            <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+              🛡️ {lang === "ko" ? "관리자 모드 (무제한 무료 생성 & A/S)" : "Admin Mode (Unlimited Free Tests)"}
+            </span>
+            <span className="text-[10px] bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full font-black uppercase tracking-wider">
+              Unlimited
+            </span>
+          </div>
+        )}
         <div className="text-center mb-6">
           <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-black bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-md shadow-sky-500/20 mb-3">
             {isCustomBgMode ? "🖼️" : (usedStyle?.emoji ?? "✨")} {displayLabel} {lang === "ko" ? "완성!" : "Ready!"}
@@ -1921,13 +1701,17 @@ export default function UploadCard({
         {/* 🪄 AI 마법 수정 한 줄 UI (Consumer) */}
         {activeResult && (
           <div id="magic-edit-section" className="mb-8 bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-white rounded-3xl border border-slate-800 p-6 sm:p-7 shadow-2xl">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-lg bg-slate-800 p-1.5 rounded-xl border border-slate-700">🪄</span>
                 <div>
                   <h4 className="text-sm font-black text-white flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span>{lang === "ko" ? "AI 사진 한 줄 마법 수정" : "1-Line AI Refinement"}</span>
-                    {freeFixCount > 0 ? (
+                    {isAdmin ? (
+                      <span className="text-[10px] bg-amber-400/20 text-amber-300 border border-amber-400/40 px-2.5 py-0.5 rounded-full font-extrabold shadow-sm">
+                        🛡️ {lang === "ko" ? "관리자 (무제한 수정)" : "Admin Unlimited"}
+                      </span>
+                    ) : freeFixCount > 0 ? (
                       <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-extrabold animate-pulse">
                         🎁 {lang === "ko" ? "무료 A/S 보정 혜택 (차감 0원)" : "Free 1x Refinement Included"}
                       </span>
@@ -2118,7 +1902,11 @@ export default function UploadCard({
     <div id="upload-card-root" className="w-full max-w-xl mx-auto bg-white/95 backdrop-blur-md rounded-3xl border border-slate-100 p-5 sm:p-8 pb-20 sm:pb-8 shadow-2xl shadow-slate-200/50 scroll-mt-24">
       {/* PC ↔ Mobile Realtime Account Sync Bar */}
       <div className="mb-4 p-2.5 sm:p-3 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 border border-sky-400/30 text-white shadow-md flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div
+          onClick={handleSecretAdminTap}
+          title={lang === "ko" ? "연속 5번 터치 시 관리자 모드 암호 입력창" : "Tap 5 times to enter Admin Key"}
+          className="flex items-center gap-2 min-w-0 cursor-pointer select-none active:scale-[0.98] transition-transform"
+        >
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
           {userProfile ? (
             <span className="truncate text-sky-300 font-black text-xs sm:text-sm">
@@ -2154,28 +1942,54 @@ export default function UploadCard({
 
       {/* Current Active Plan Interactive Bar - Click opens payment modal */}
       <div
-        onClick={() => setIsPayModalOpen(true)}
-        title="Click to recharge credits or change plan"
+        onClick={() => {
+          if (selectedPlan === "free") setSelectedPlan("pro");
+          setShowPayPalModal(true);
+        }}
+        title={isAdmin ? "Admin Test Mode (Click to test payment modal)" : "Click to recharge credits or change plan"}
         className="flex items-center justify-between bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950 hover:from-slate-800 hover:to-indigo-900 border border-slate-700/80 hover:border-sky-400 text-white px-3.5 sm:px-4 py-2.5 rounded-2xl mb-5 text-xs font-bold shadow-md cursor-pointer transition-all active:scale-[0.99] group whitespace-nowrap"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-slate-400 text-[11px] sm:text-xs shrink-0">{lang === "ko" ? "플랜:" : "Plan:"}</span>
           <span className="bg-sky-500/20 text-sky-400 border border-sky-500/30 px-2 sm:px-2.5 py-0.5 rounded-full font-black uppercase text-[11px] sm:text-xs truncate group-hover:border-sky-300">
-            {selectedPlan === "starter" && "⚡ Starter ($9)"}
-            {selectedPlan === "pro" && "⭐ Pro ($19)"}
-            {selectedPlan === "ultimate" && "👑 Ultimate VIP ($39)"}
-            {selectedPlan === "free" && t.freeTrialBadge}
+            {isAdmin ? (
+              <span className="text-amber-300">{t.adminModeBadge || "🛡️ 관리자 (무제한 테스트)"}</span>
+            ) : (
+              <>
+                {paidCredits > 0 && selectedPlan === "starter" && "⚡ Starter ($9)"}
+                {paidCredits > 0 && selectedPlan === "pro" && "⭐ Pro ($19)"}
+                {paidCredits > 0 && selectedPlan === "ultimate" && "👑 Ultimate VIP ($39)"}
+                {paidCredits <= 0 && t.freeTrialBadge}
+              </>
+            )}
           </span>
         </div>
-        <div className="flex items-center gap-1">
-          <span className="text-[11px] sm:text-xs text-emerald-400 font-extrabold bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full shrink-0">
-            {selectedPlan === "starter" && (lang === "ko" ? "20장 패스" : "20 Credits")}
-            {selectedPlan === "pro" && (lang === "ko" ? "60장 패스" : "60 Credits")}
-            {selectedPlan === "ultimate" && (lang === "ko" ? "150장 패스" : "150 Credits")}
-            {selectedPlan === "free" && (lang === "ko" ? "잔여 2회" : "2 Free Trials")}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`text-[11px] sm:text-xs font-black px-2 sm:px-2.5 py-1 rounded-full border shrink-0 transition-all ${
+              isAdmin
+                ? "text-amber-300 bg-amber-500/15 border-amber-500/30"
+                : paidCredits > 0
+                ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
+                : freeUses >= 2
+                ? "text-rose-300 bg-rose-500/20 border-rose-500/40 animate-pulse"
+                : freeUses === 1
+                ? "text-amber-300 bg-amber-500/15 border-amber-500/30"
+                : "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
+            }`}
+          >
+            {isAdmin ? (
+              (lang === "ko" ? "무제한 테스트" : "Unlimited Test")
+            ) : paidCredits > 0 ? (
+              `${paidCredits} Credits`
+            ) : (
+              freeUses === 0 ? (lang === "ko" ? "잔여 무료 2회" : "2 Free Trials") :
+              freeUses === 1 ? (lang === "ko" ? "잔여 무료 1회" : "1 Free Trial") :
+              (lang === "ko" ? "무료 소진 (결제 필요)" : "0 Free Left (Upgrade)")
+            )}
           </span>
-          <span className="text-[10px] font-black bg-sky-500 hover:bg-sky-400 text-slate-950 px-2 py-0.5 rounded-full shadow-sm">
-            💳 {lang === "ko" ? "변경" : "Change"}
+          <span className="text-[10px] sm:text-[11px] font-black bg-gradient-to-r from-sky-400 to-amber-400 hover:brightness-110 text-slate-950 px-2.5 py-1 rounded-full shadow-sm flex items-center gap-1 cursor-pointer">
+            💳 {lang === "ko" ? (isAdmin ? "결제창 테스트" : "충전/변경") : (isAdmin ? "Test Pay" : "Change")}
           </span>
         </div>
       </div>

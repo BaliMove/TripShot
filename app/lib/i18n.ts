@@ -118,6 +118,8 @@ export interface Translation {
   detectedLang: string;
   remainingCredits: string;
   freeTrialBadge: string;
+  freeLimitExceededToast: string;
+  adminModeBadge: string;
 
   // Modals - Auth
   authTitleLogin: string;
@@ -277,7 +279,9 @@ export const TRANSLATIONS: Record<Language, Translation> = {
     deviceDesktop: "💻 컴퓨터(데스크톱) 접속",
     detectedLang: "🇰🇷 대한민국 (한국어) 감지됨",
     remainingCredits: "남은 생성 크레딧",
-    freeTrialBadge: "무료 체험 가능",
+    freeTrialBadge: "무료 체험 (2회 제공)",
+    freeLimitExceededToast: "✈️ 무료 체험 2회가 완료되었습니다! 계속해서 나만의 고화질 여행 화보를 생성하시려면 요금제를 선택해 주세요.",
+    adminModeBadge: "🛡️ 관리자 (무제한 테스트)",
 
     authTitleLogin: "TripShot 로그인",
     authTitleSignUp: "1초 회원가입",
@@ -432,7 +436,9 @@ export const TRANSLATIONS: Record<Language, Translation> = {
     deviceDesktop: "💻 Desktop Computer",
     detectedLang: "🇺🇸 English (US) Detected",
     remainingCredits: "Credits Remaining",
-    freeTrialBadge: "Free Trial Available",
+    freeTrialBadge: "Free Trial (2 Free)",
+    freeLimitExceededToast: "✈️ Your 2 free trials have ended! Please choose a plan to continue creating stunning AI travel photos.",
+    adminModeBadge: "🛡️ Admin (Unlimited Test)",
 
     authTitleLogin: "TripShot Sign In",
     authTitleSignUp: "1-Second Sign Up",
@@ -587,7 +593,9 @@ export const TRANSLATIONS: Record<Language, Translation> = {
     deviceDesktop: "💻 PC接続",
     detectedLang: "🇯🇵 日本 (日本語) 検出",
     remainingCredits: "残りクレジット",
-    freeTrialBadge: "無料トライアル可能",
+    freeTrialBadge: "無料トライアル（2回無料）",
+    freeLimitExceededToast: "✈️ 無料体験2回が終了しました！引き続き高画質AI写真を作成するにはプランをお選びください。",
+    adminModeBadge: "🛡️ 管理者（無制限テスト）",
 
     authTitleLogin: "TripShot ログイン",
     authTitleSignUp: "1秒で無料登録",
@@ -742,7 +750,9 @@ export const TRANSLATIONS: Record<Language, Translation> = {
     deviceDesktop: "💻 电脑PC端连接",
     detectedLang: "🇨🇳 中国 (简体中文) 已识别",
     remainingCredits: "剩余生成点数",
-    freeTrialBadge: "支持免费体验",
+    freeTrialBadge: "免费体验（免费2次）",
+    freeLimitExceededToast: "✈️ 2次免费体验已结束！请选择套餐以继续生成高清AI写真。",
+    adminModeBadge: "🛡️ 管理员（无限制测试）",
 
     authTitleLogin: "TripShot 登录",
     authTitleSignUp: "1秒快速注册",
@@ -897,7 +907,9 @@ export const TRANSLATIONS: Record<Language, Translation> = {
     deviceDesktop: "💻 Komputer / Laptop",
     detectedLang: "🇮🇩 Indonesia (Bahasa) Terdeteksi",
     remainingCredits: "Sisa Kredit",
-    freeTrialBadge: "Uji Coba Gratis",
+    freeTrialBadge: "Uji Coba Gratis (2x)",
+    freeLimitExceededToast: "✈️ 2x uji coba gratis telah selesai! Silakan pilih paket langganan untuk melanjutkan pembuatan foto AI berkualitas tinggi.",
+    adminModeBadge: "🛡️ Admin (Tes Tanpa Batas)",
 
     authTitleLogin: "Masuk TripShot",
     authTitleSignUp: "Daftar Cepat 1 Detik",

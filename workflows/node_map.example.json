@@ -1,0 +1,71 @@
+{
+  "description": "Node ID mapping for dynamic parameter injection into workflows/tripshot_faceid_relight.json",
+  "nodes": {
+    "load_selfie": {
+      "node_id": "7",
+      "class_type": "LoadImage",
+      "field": "inputs.image"
+    },
+    "pulid_identity_lock": {
+      "node_id": "9",
+      "class_type": "ApplyPulidFlux",
+      "fields": {
+        "id_weight": "inputs.weight",
+        "start_at": "inputs.start_at",
+        "end_at": "inputs.end_at"
+      },
+      "recommended": {
+        "wide_travel": { "weight": 0.95, "start_at": 0.08, "end_at": 0.78 },
+        "id_studio": { "weight": 0.98, "start_at": 0.0, "end_at": 0.92 }
+      }
+    },
+    "positive_prompt": {
+      "node_id": "10",
+      "class_type": "CLIPTextEncode",
+      "field": "inputs.text"
+    },
+    "latent_dimensions": {
+      "node_id": "13",
+      "class_type": "EmptySD3LatentImage",
+      "fields": {
+        "width": "inputs.width",
+        "height": "inputs.height"
+      }
+    },
+    "sampler": {
+      "node_id": "14",
+      "class_type": "KSampler",
+      "fields": {
+        "seed": "inputs.seed",
+        "steps": "inputs.steps"
+      }
+    },
+    "reactor_faceswap": {
+      "node_id": "17",
+      "class_type": "ReActorFaceSwap",
+      "fields": {
+        "face_restore_visibility": "inputs.face_restore_visibility",
+        "codeformer_weight": "inputs.codeformer_weight"
+      }
+    },
+    "relight_blend": {
+      "node_id": "18",
+      "class_type": "ImageBlend",
+      "field": "inputs.blend_factor"
+    },
+    "optical_polish": {
+      "node_id": "19",
+      "class_type": "ImageSharpen",
+      "fields": {
+        "sharpen_radius": "inputs.sharpen_radius",
+        "sigma": "inputs.sigma",
+        "alpha": "inputs.alpha"
+      }
+    },
+    "save_output": {
+      "node_id": "20",
+      "class_type": "SaveImage",
+      "field": "inputs.filename_prefix"
+    }
+  }
+}

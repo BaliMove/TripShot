@@ -31,4 +31,15 @@
 - **Instant Localhost Iteration (0.1s Hot Reload)**: All code modifications, bug fixes, UI styling, and prompt engine improvements MUST be applied directly to `localhost:3001` files (`app/`, `app/api/generate/route.ts`, etc.) first. Do NOT run `firebase deploy` during regular intermediate edits.
 - **Explicit Deployment Trigger**: Only execute `npm run build` and `npx firebase-tools deploy` when the user explicitly requests deployment (e.g., "도메인에 반영해 줘", "배포해 줘", "실서버에 올려줘"). This saves enormous time and makes development lightning-fast.
 
+## 5. Zero-Divergence Unified Architecture (관리자 모드 100% 실시간 자동 동기화 원칙)
+- **Single Source of Truth (단일 마스터 뷰 원칙)**:
+  - 관리자 모드(`isAdmin === true`)는 일반 사용자 화면과 절대 별도의 분기 뷰(Forked/Duplicated View)를 만들지 않는다.
+  - 모든 최신 UI 컴포넌트(고화질 화보 뷰, 풀스크린 확대 뷰어, 1초 공유, 비포/애프터 비교 슬라이더, 반응형 레이아웃 등)는 항상 **단일 마스터 뷰**를 공유하므로, 향후 어떤 기능이 업데이트되어도 **관리자 화면에 0초 즉시 자동으로 100% 동기화**된다.
+- **Non-Invasive Admin Toolbar (비침습적 관리자 툴바)**:
+  - 관리자 전용 제어 기능(무제한 무료 생성 테스트 권한, Option A/B 엔진 스위치, 듀얼 벤치마크 비교 토글, AI 마법 수정 모델 선택 등)은 메인 뷰 상단에 부드럽게 얹어지는 **모듈형 툴바** 형태로만 동작해야 하며, 기존 소비자 UI를 가리거나 대체하지 않는다.
+- **Mobile 5-Tap Secret Gesture Guarantee**:
+  - 모바일 웹 및 인앱 브라우저에서 URL 파라미터 조작 없이도 언제든 관리자 모드로 전환할 수 있도록 상단 동기화 바의 5-Tap 시크릿 제스처(`handleSecretAdminTap`)와 토큰 인증을 항시 유지한다.
+
+
+
 
